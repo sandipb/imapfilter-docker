@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.1](https://github.com/sandipb/imapfilter-docker/compare/v3.0.0...v3.0.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* drain timestamped logs on exit without leaving named pipes ([a064e01](https://github.com/sandipb/imapfilter-docker/commit/a064e01918d5340e8b2a20725ca7f7d591dbb1da)), refs [#15](https://github.com/sandipb/imapfilter-docker/issues/15) [#17](https://github.com/sandipb/imapfilter-docker/issues/17)
+* preserve literal config, debug and log paths ([#18](https://github.com/sandipb/imapfilter-docker/issues/18)) ([9004fee](https://github.com/sandipb/imapfilter-docker/commit/9004fee79e5c22d4e44cc9058a0a80685f1eeb7d)), refs [#16](https://github.com/sandipb/imapfilter-docker/issues/16)
+* stop before filtering if either log cannot be opened ([#19](https://github.com/sandipb/imapfilter-docker/issues/19)) ([a064e01](https://github.com/sandipb/imapfilter-docker/commit/a064e01918d5340e8b2a20725ca7f7d591dbb1da))
+
 ## [3.0.0](https://github.com/sandipb/imapfilter-docker/compare/v2.8.2-2...v3.0.0) (2026-12-27)
 
 
