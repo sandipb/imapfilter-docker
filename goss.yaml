@@ -15,7 +15,7 @@ command:
     exec: sh -lc 'IMAPFILTER_EXTRA_ARGS=-V /entrypoint.sh 2>&1'
     exit-status: 0
     stdout:
-      - "Running: /usr/bin/imapfilter  -V"
+      - "Running: /usr/bin/imapfilter -V"
       - "IMAPFilter {{ .Vars.imapfilter_version }}"
 
 file:

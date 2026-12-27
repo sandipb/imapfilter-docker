@@ -27,17 +27,20 @@ The behavior of `imapfilter` can be customized by setting the following environm
   the config file `${IMAPFILTER_CONFIG_DIR}/.imapfilter/config.lua`. This will also set the environment variable
   `IMAPFILTER_HOME` to this value.
 - `IMAPFILTER_CONFIG`: Path to the config file. Usually this is the minimum environment variable you need to set. Make
-  sure this path is readable by the userid the docker runs with (default `2000:2000`)
+  sure this path is readable by the userid the docker runs with (default `2000:2000`). Spaces and wildcard characters
+  in the path are treated literally.
 - `IMAPFILTER_VERBOSE`: Adds `-v` parameter to `imapfilter` causing the imap protocol details to be dumped to stdout.
 - `IMAPFILTER_DEBUG_FILE`: Path to a file where debug information will be dumped. Adds the `-d DEBUGFILE` parameter to
-  `imapfilter` invocation.
+  `imapfilter` invocation. As with `IMAPFILTER_CONFIG`, spaces and wildcard characters are treated literally.
 - `IMAPFILTER_DRY_RUN`: Run `imapfilter` in dry-run mode (parameter `-n`).
 - `IMAPFILTER_LOG_DIR`: Path to a directory where the `imapfilter` process will write its stdout and stderr output.
   Specifically, in `${IMAPFILTER_LOG_DIR}/imapfilter-stdout.log` and `${IMAPFILTER_LOG_DIR}/imapfilter-errors.log`
   respectively.
   
   **Note:** When using this feature, it is best to mount a [`tmpfs` filesystem](https://docs.docker.com/storage/tmpfs/) on `/tmp` by passing the parameter `--tmpfs /tmp` to `docker run`. This avoids reusing tmp space in the container across invocations and possible clash of temporary files.
-- `IMAPFILTER_EXTRA_ARGS`: Any extra parameters that you would like to add to the `imapfilter` invocation.
+- `IMAPFILTER_EXTRA_ARGS`: Extra arguments separated by spaces, tabs or newlines (for example, `-v -n`). The entrypoint
+  does not interpret shell syntax or expand wildcards. Quotes and backslashes are literal and cannot group words.
+  Use `IMAPFILTER_CONFIG` or `IMAPFILTER_DEBUG_FILE` for paths containing spaces.
 
 ## Local development
 
