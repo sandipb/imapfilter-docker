@@ -113,9 +113,13 @@ Roll back by restoring the previous full tag or digest. Inspect the
 
 ## Maintenance and releases
 
-Before merging the migration, set `MAINTENANCE_TOKEN` to a fine-grained token for this
-repository with Contents, Pull requests and Issues write access. Bot PRs need a token
-other than `GITHUB_TOKEN` to trigger CI. Retain `DOCKERHUB_USERNAME` and
+Install a private GitHub App only on this repository with Contents, Pull requests
+and Issues read/write access. Store its client ID and full PEM private key as Actions
+secrets `MAINTENANCE_APP_CLIENT_ID` and `MAINTENANCE_APP_PRIVATE_KEY`, respectively.
+Both workflows request short-lived installation tokens so bot PRs trigger CI.
+Verify that GitHub marks the release commit as **Verified** before merging.
+
+Retain `DOCKERHUB_USERNAME` and
 `DOCKERHUB_TOKEN` for publishing. Require the rehearsal and both image tests
 on PRs. Check that bot PRs run them before merging. Use GitHub squash merges
 to keep signed commits and linear history.
