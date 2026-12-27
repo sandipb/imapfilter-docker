@@ -41,6 +41,8 @@ The behavior of `imapfilter` can be customized by setting the following environm
 
 ## Local development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for safe testing and pull request guidelines.
+
 Build the image locally:
 
 ```shell-session
