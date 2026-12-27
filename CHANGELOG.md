@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0](https://github.com/sandipb/imapfilter-docker/compare/v2.8.2-2...v3.0.0) (2026-12-27)
+
+
+### Features
+
+* automate independent image releases with Release Please ([#12](https://github.com/sandipb/imapfilter-docker/issues/12)) ([077e5e7](https://github.com/sandipb/imapfilter-docker/commit/077e5e75e4b8e12bee33a0497daadc60c25b739b))
+* propose Debian package updates weekly ([077e5e7](https://github.com/sandipb/imapfilter-docker/commit/077e5e75e4b8e12bee33a0497daadc60c25b739b))
+* publish tested multi-architecture images with retry support ([077e5e7](https://github.com/sandipb/imapfilter-docker/commit/077e5e75e4b8e12bee33a0497daadc60c25b739b))
+
+
+### Bug Fixes
+
+* UID 2000 can write config/log volumes; bind mounts keep host modes ([077e5e7](https://github.com/sandipb/imapfilter-docker/commit/077e5e75e4b8e12bee33a0497daadc60c25b739b)), refs [#11](https://github.com/sandipb/imapfilter-docker/issues/11)
+* use Debian 13 Slim for IMAPFilter 2.8.2, not Alpine edge/testing ([077e5e7](https://github.com/sandipb/imapfilter-docker/commit/077e5e75e4b8e12bee33a0497daadc60c25b739b))
+* use GitHub App tokens for maintenance PRs ([#14](https://github.com/sandipb/imapfilter-docker/issues/14)) ([920c46c](https://github.com/sandipb/imapfilter-docker/commit/920c46cb60b7b3d1a1b52c4b3450aaec74cfa836)), refs [#13](https://github.com/sandipb/imapfilter-docker/issues/13)
+
 ## [v2.8.2-2] - 2026-05-22
 
 ### Changed
