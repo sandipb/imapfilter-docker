@@ -1,0 +1,56 @@
+name: Refresh Debian packages
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: refresh-debian-packages
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download latest stable inventories
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false)
+              | select(any(.assets[]; .name == "published.txt")) | .tag_name' |
+            sort -V | tail -1)
+          if [[ -z $tag ]]; then
+            echo '::notice::Waiting for the first verified image publication.'
+            exit 0
+          fi
+          gh release download "$tag" -p packages-amd64.txt -p packages-arm64.txt -D "$RUNNER_TEMP/released"
+          [[ -s "$RUNNER_TEMP/released/packages-amd64.txt" ]]
+          [[ -s "$RUNNER_TEMP/released/packages-arm64.txt" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+        if: steps.baseline.outputs.tag
+      - uses: docker/setup-buildx-action@v4
+        if: steps.baseline.outputs.tag
+
+      - name: Build fresh runtime images and compare inventories
+        if: steps.baseline.outputs.tag
+        run: scripts/refresh-inventories.sh
+
+      - name: Open or update the refresh PR
+        if: steps.baseline.outputs.tag
+        env:
+          GH_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+          RELEASE_TAG: ${{ steps.baseline.outputs.tag }}
+        run: scripts/refresh-pr.sh

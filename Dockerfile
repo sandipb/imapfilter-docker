@@ -1,27 +1,22 @@
-FROM alpine:3.23
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ARG IMAPFILTER_CONFIG=/config
 ARG IMAPFILTER_LOGS=/logs
 
-VOLUME ${IMAPFILTER_CONFIG}
-VOLUME ${IMAPFILTER_LOGS}
-
 ENV HOME=${IMAPFILTER_CONFIG}
 WORKDIR ${IMAPFILTER_CONFIG}
 
-RUN set -xe \
-	&& addgroup --gid 2000 app \
-	&& adduser --uid 2000 --disabled-password --no-create-home --ingroup app app
+RUN groupadd --gid 2000 app \
+	&& useradd --uid 2000 --gid app --no-create-home --home-dir "${IMAPFILTER_CONFIG}" app \
+	&& install -d -o app -g app "${IMAPFILTER_CONFIG}" "${IMAPFILTER_LOGS}"
 
-RUN set -xe \
-	&& apk update \
-	&& apk upgrade \
-	&& apk add --no-cache \
-		moreutils bash \
-	&& apk add --no-cache --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing/ \
-		imapfilter \
-	&& apk del --progress --purge \
-	&& rm -rf /var/cache/apk/*
+VOLUME ${IMAPFILTER_CONFIG}
+VOLUME ${IMAPFILTER_LOGS}
+
+RUN apt-get update \
+	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+		ca-certificates imapfilter moreutils \
+	&& rm -rf /var/lib/apt/lists/*
 
 USER app
 

@@ -13,7 +13,21 @@
         "github-actions"
       ],
       "groupName": "github actions",
-      "minimumReleaseAge": "30 days"
+      "minimumReleaseAge": "30 days",
+      "semanticCommitType": "chore"
+    },
+    {
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepNames": [
+        "debian"
+      ],
+      "allowedVersions": "/^trixie-slim$/",
+      "pinDigests": true,
+      "semanticCommitType": "fix"
     }
-  ]
+  ],
+  "semanticCommits": "enabled",
+  "semanticCommitScope": null
 }

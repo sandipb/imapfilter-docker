@@ -3,97 +3,184 @@ name: Main
 on:
   pull_request:
   push:
-    branches:
-      - main
-    tags:
-      - v*
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Retry publication from existing release assets (vX.Y.Z)
+        required: true
+        type: string
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/imapfilter
-  BUILD_PLATFORMS: linux/amd64,linux/arm64
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
+  rehearsal:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - run: |
+          bash tests/refresh.sh
+          bash tests/publish.sh
+
+  release:
+    needs: rehearsal
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency: release-please
+    outputs:
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - name: Check bot credentials
+        env:
+          TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+        run: '[[ -n $TOKEN ]]'
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ secrets.MAINTENANCE_TOKEN }}
+
   test-image:
     name: Test image (${{ matrix.platform }})
-    runs-on: ubuntu-latest
+    needs: release
+    if: >-
+      !cancelled() && github.event_name != 'workflow_dispatch' &&
+      (github.event_name == 'pull_request' || needs.release.result == 'success')
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux/amd64
-            goss_asset: goss-linux-amd64
+            arch: amd64
+            runner: ubuntu-24.04
           - platform: linux/arm64
-            goss_asset: goss-linux-arm64
-    permissions:
-      contents: read
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release.outputs.sha || github.sha }}
+          persist-credentials: false
 
       - name: Install dgoss
         run: |
-          curl -fsSL https://github.com/goss-org/goss/releases/download/v0.4.9/${{ matrix.goss_asset }} -o /usr/local/bin/goss
-          curl -fsSL https://github.com/goss-org/goss/releases/download/v0.4.9/dgoss -o /usr/local/bin/dgoss
-          chmod +x /usr/local/bin/goss /usr/local/bin/dgoss
+          for tool in goss-linux-"$ARCH" dgoss; do
+            url="https://github.com/goss-org/goss/releases/download/v0.4.9/$tool"
+            curl -fsSL "$url" -o "$tool"
+            curl -fsSL "$url.sha256" | sha256sum -c -
+            sudo install "$tool" "/usr/local/bin/${tool%%-*}"
+          done
 
       - name: Build and test image
-        run: make test BUILD_EXTRA_ARGS="--platform ${{ matrix.platform }}" TEST_PLATFORM=${{ matrix.platform }}
+        run: |
+          version=$(<IMAPFILTER_VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          make test BUILD_EXTRA_ARGS="--label net.sandipb.imapfilter.version=$version --label org.opencontainers.image.revision=$(git rev-parse HEAD)"
+          bash scripts/smoke.sh
 
-  build-and-push-image:
-    name: Build and push image
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: test-image
+      - name: Save tested image and package inventory
+        if: needs.release.outputs.tag
+        run: |
+          mkdir assets
+          docker tag local/imapfilter "local/imapfilter:$ARCH"
+          docker save "local/imapfilter:$ARCH" | gzip > "assets/image-$ARCH.tar.gz"
+          docker run --rm --network none --entrypoint dpkg-query local/imapfilter \
+            -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort > "assets/packages-$ARCH.txt"
+          if [[ $ARCH == amd64 ]]; then cp IMAPFILTER_VERSION assets/; fi
+      - uses: actions/upload-artifact@v7
+        if: needs.release.outputs.tag
+        with:
+          name: tested-${{ matrix.arch }}
+          path: assets/
+          compression-level: 0
+          overwrite: true
+
+  archive:
+    needs: [release, test-image]
+    if: needs.release.outputs.tag
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tested-*
+          merge-multiple: true
+      - name: Attach tested images and checksums to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -o pipefail
+          sha256sum image-{amd64,arm64}.tar.gz packages-{amd64,arm64}.txt IMAPFILTER_VERSION > SHA256SUMS
+          gh release view "$TAG" --json assets --jq '.assets[] | [.name,.digest] | @tsv' > existing
+          for file in image-*.tar.gz packages-*.txt IMAPFILTER_VERSION SHA256SUMS; do
+            digest=$(awk -v name="$file" '$1 == name {print $2}' existing)
+            if [[ -n $digest ]]; then
+              [[ $digest == "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]
+            else
+              gh release upload "$TAG" "$file"
+            fi
+          done
+
+  publish:
+    needs: [release, archive]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.archive.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency: publish-images
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+    permissions:
+      contents: write
       packages: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to DockerHub
-        uses: docker/login-action@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Log in to the Container registry
-        uses: docker/login-action@v4
+      - uses: docker/login-action@v4
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-            ${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=latest
-            type=match,pattern=v(.*)-.*,group=1
-            type=match,pattern=v(.*),group=1
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          platforms: ${{ env.BUILD_PLATFORMS }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          password: ${{ github.token }}
+      - name: Publish verified release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish.sh "$TAG"
+      - name: Verify published images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expected=$(gh release download "$TAG" -p IMAPFILTER_VERSION -O -)
+          for registry in docker.io ghcr.io; do
+            image="$registry/${GH_REPO%/*}/imapfilter:${TAG#v}"
+            for arch in amd64 arm64; do
+              docker pull --platform "linux/$arch" "$image"
+              actual=$(docker image inspect --platform "linux/$arch" --format '{{.Architecture}}:{{index .Config.Labels "net.sandipb.imapfilter.version"}}' "$image")
+              [[ $actual == "$arch:$expected" ]]
+            done
+          done
+          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx published.txt; then
+            printf '%s\n' "$TAG" > published.txt
+            gh release upload "$TAG" published.txt
+          fi
