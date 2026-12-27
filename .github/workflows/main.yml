@@ -95,6 +95,8 @@ jobs:
           make test BUILD_EXTRA_ARGS="--label net.sandipb.imapfilter.version=$version --label org.opencontainers.image.revision=$(git rev-parse HEAD)"
           bash tests/paths.sh
           bash scripts/smoke.sh
+          bash tests/log-startup.sh
+          bash tests/log-exit.sh
 
       - name: Save tested image and package inventory
         if: needs.release.outputs.tag
