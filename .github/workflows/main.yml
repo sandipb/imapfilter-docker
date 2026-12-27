@@ -93,6 +93,7 @@ jobs:
           version=$(<IMAPFILTER_VERSION)
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           make test BUILD_EXTRA_ARGS="--label net.sandipb.imapfilter.version=$version --label org.opencontainers.image.revision=$(git rev-parse HEAD)"
+          bash tests/paths.sh
           bash scripts/smoke.sh
 
       - name: Save tested image and package inventory
