@@ -53,7 +53,7 @@ The `Makefile` uses Docker by default. To use Podman or another compatible comma
 $ make BUILD_CMD=podman build
 ```
 
-The image is built on Alpine `3.23` and installs `imapfilter` from Alpine `edge/testing`, because `imapfilter` is not currently available in the stable Alpine repositories.
+The image uses `debian:trixie-slim` and installs `imapfilter`, `moreutils` (for `ts`), and CA certificates from Debian 13 repositories.
 
 Run the container validation suite with `dgoss`:
 
@@ -90,32 +90,69 @@ After changing the packaged `imapfilter` version, update the version file from t
 $ make update-version
 ```
 
-## For developers
+Run `bash scripts/smoke.sh` after building to check the default user, writable volumes,
+CA bundle and timestamped file logging with a network-isolated Lua config.
 
-### Renovate configuration
+## Choosing an image tag
 
-The repository Renovate config lives in `renovate.json`.
+Starting with `v3.0.0`, Git releases version the container interface independently of
+IMAPFilter. Docker Hub (`sandipb/imapfilter`) and GHCR (`ghcr.io/sandipb/imapfilter`)
+use the same tags, without the Git tag's leading `v`:
 
-Its current scope is intentionally narrow:
+- `3.0.0` selects a specific wrapper release. Pin the registry digest for an immutable deployment.
+- `3.0`, `3` and `latest` follow the newest patch, major line and stable release respectively.
+- `imapfilter-2.8.2` follows stable images containing that upstream version. The legacy
+  `2.8.2` alias stops moving when the packaged version changes. Existing revision
+  tags such as `2.8.2-2` stay available.
 
-- GitHub Actions updates from `.github/workflows/main.yml`
-- Dockerfile base image updates for `FROM alpine:3.23`
+The amd64 image grew from about 16 MB compressed on Alpine to 44 MB on Debian.
+To migrate, change only the image reference. Keep your existing user, mounts and
+environment variables. Bind mounts still need host permissions for the selected UID.
+Roll back by restoring the previous full tag or digest. Inspect the
+`net.sandipb.imapfilter.version` image label to check the packaged version.
 
-The current configuration is supposed to behave like this:
+## Maintenance and releases
 
-- Renovate is enabled only for the `github-actions` and `dockerfile` managers.
-- GitHub Actions updates are grouped into a single pull request named `github actions`.
-- GitHub Actions releases must be at least 30 days old before Renovate proposes them.
-- Alpine base image updates follow the `major.minor` precision in the Dockerfile, so the expected Dockerfile update is a minor-line change such as `alpine:3.23` to `alpine:3.24`.
-- Renovate should not widen the Alpine tag to a patch release such as `3.23.4`.
-- Renovate should not propose Alpine `4.x` updates.
+Before merging the migration, set `MAINTENANCE_TOKEN` to a fine-grained token for this
+repository with Contents, Pull requests and Issues write access. Bot PRs need a token
+other than `GITHUB_TOKEN` to trigger CI. Retain `DOCKERHUB_USERNAME` and
+`DOCKERHUB_TOKEN` for publishing. Require the rehearsal and both image tests
+on PRs. Check that bot PRs run them before merging. Use GitHub squash merges
+to keep signed commits and linear history.
 
-The configuration is not intended to:
+1. Review dependency PRs. Renovate proposes `fix:` updates for the pinned
+   `trixie-slim` digest and groups GitHub Actions updates aged at least 30 days
+   under `chore:`. Review Debian major upgrades separately.
+2. Each Monday, **Refresh Debian packages** compares fresh amd64 and arm64
+   inventories with the newest release marked `published.txt` after both registries
+   pass pull checks. It opens or updates one `fix:`
+   PR for package changes, including Debian-only revisions. Files in `packages/`
+   record proposed changes, not an APT lockfile. Only upstream version changes
+   require an `IMAPFILTER_VERSION` update. Checks start after the first v3 release.
+3. Preserve conventional squash subjects: `fix:` for patches, `feat:` for new
+   features, and `feat!:` for incompatible container changes. Docs-only and
+   chore-only changes do not trigger releases. For the migration squash only,
+   preserve the individual change paragraphs and the `Release-As: 3.0.0` footer.
+4. Review the Release Please PR's version and changelog. Leave its title, branch,
+   body and labels intact. Merge when ready. **Main** builds and tests each
+   architecture at the release commit, attaches the tested images, inventories
+   and checksums to the GitHub release, then publishes both registries.
+   Verify the changelog matches the Git tag and both platform pulls pass.
 
-- manage `IMAPFILTER_VERSION`
-- update packages installed inside the Docker image
-- automate repository release tags or packaging revision bumps
-- scan other file types or dependency managers in this repository
+### Recovering a failed publication
+
+If the build or archive failed, rerun **failed jobs** in the original Actions run.
+Once the release has both images, both inventories, `IMAPFILTER_VERSION` and
+`SHA256SUMS`, retry either registry failure from the same assets:
+
+```sh
+gh workflow run main.yml --ref main -f tag=v3.0.0
+```
+
+This retries both registries without rebuilding or creating a release. Each registry's
+newer release tags protect its floating aliases. Do not delete version tags.
+To rehearse locally without publishing, run `bash tests/refresh.sh` and
+`bash tests/publish.sh` on Linux with Git, jq, Python 3 and Skopeo installed.
 
 ## imapfilter resources
 
