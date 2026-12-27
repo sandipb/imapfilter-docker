@@ -1,19 +1,68 @@
 # Contributing to imapfilter-docker
 
+**Contents:** [Build and smoke test](#test-without-a-mailbox) ·
+[Container tests](#run-the-container-tests) · [Local config](#try-a-local-lua-config) ·
+[Pull requests](#open-a-pull-request) · [Squash messages](#review-the-squash-message)
+
 ## Test without a mailbox
 
 Mounted configs can contain passwords. Never commit real configs, credentials,
-logs or mailbox data.
+logs or mailbox data. Use checkout and mount paths without whitespace:
+the Makefile passes these paths to the shell without quoting them.
 
-After changing the Dockerfile or entrypoint, run `make build` and
-`bash scripts/smoke.sh`. The smoke test uses a disposable Lua config,
-`IMAPFILTER_DRY_RUN=yes` and `--network none`. Use the same safeguards for
-manual entrypoint tests. See [Local development](README.md#local-development)
-for the full test suite.
+After changing the Dockerfile or entrypoint, build the image and run the smoke
+test. It checks the default user, writable volumes, CA bundle and timestamped
+logging with a disposable Lua config, `IMAPFILTER_DRY_RUN=yes` and `--network none`.
+
+```sh
+make build
+bash scripts/smoke.sh
+```
+
+The Makefile uses Docker by default. To build with Podman, run
+`make BUILD_CMD=podman build`. The test scripts use Docker.
+
+### Run the container tests
+
+Install `dgoss` and a Linux `goss` binary matching the container architecture.
+On Apple Silicon the Makefile defaults to `/Users/sandipb/bin/goss-linux-arm64`.
+Set `DGOSS_GOSS_PATH` to your binary's path if it differs.
+
+```sh
+make test
+bash tests/paths.sh
+bash tests/log-startup.sh
+bash tests/log-exit.sh
+```
+
+`make test` rebuilds the image and runs `dgoss` to check installed tools,
+the version in `IMAPFILTER_VERSION` and the packaged entrypoint.
+By default, `make test` uses the Docker host architecture. To test another platform
+with native support or emulation, specify it for both the build and the test:
+
+```sh
+make test BUILD_EXTRA_ARGS="--platform linux/arm64" TEST_PLATFORM=linux/arm64
+```
+
+### Try a local Lua config
+
+For a manual test, put a disposable `config.lua` in `./config` and make sure
+UID 2000 can read it. For the logging test, create `./logs` and grant UID 2000
+write access. Run these commands from an interactive terminal:
+
+```sh
+make run CONFIG_DIR="$PWD/config" EXTRA_DOCKER_PARAMS="--network none"
+make run CONFIG_DIR="$PWD/config" LOG_DIR="$PWD/logs" EXTRA_DOCKER_PARAMS="--network none"
+```
+
+Both runs enable dry-run and verbose mode and set `IMAPFILTER_CONFIG_DIR=/config`.
+Keep networking disabled even in dry-run mode because the config runs Lua code.
 
 Document behavior changes in [README.md](README.md). Prefix new container
-settings with `IMAPFILTER_`. Update `IMAPFILTER_VERSION` only when the
-packaged IMAPFilter version changes, not for an image release.
+settings with `IMAPFILTER_`. If the packaged IMAPFilter version changes,
+build with Docker, run `make update-version` and check the resulting
+`IMAPFILTER_VERSION`. This target always calls Docker, even if you set
+`BUILD_CMD`. Do not change the file for an image release alone.
 
 ## Open a pull request
 
@@ -55,9 +104,8 @@ explanation, link to the relevant documentation in the header.
 For incompatible changes, use a `BREAKING CHANGE:` footer to tell users what
 must change. Release Please includes it in the notes and bumps the major version.
 
-The [v3.0.0 migration](https://github.com/sandipb/imapfilter-docker/commit/077e5e75e4b8e12bee33a0497daadc60c25b739b)
-used `Release-As: 3.0.0` to set the version and kept the `2.8.2` image alias.
-Had we removed that alias, the squash message could have looked like this:
+For example, if a future release drops the legacy `2.8.2` alias, explain how
+to keep tracking the same upstream version:
 
 ```text
 feat!: remove the 2.8.2 image alias
@@ -66,4 +114,4 @@ BREAKING CHANGE: Replace the `2.8.2` tag with `imapfilter-2.8.2`.
 ```
 
 Preserve issue references and release footers when amending or squashing.
-See [Maintenance and releases](README.md#maintenance-and-releases) for versioning.
+See [Release versioning](MAINTAINERS.md#release-versioning) for version rules.
