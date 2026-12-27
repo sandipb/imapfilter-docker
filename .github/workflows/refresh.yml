@@ -48,9 +48,19 @@ jobs:
         if: steps.baseline.outputs.tag
         run: scripts/refresh-inventories.sh
 
+      - name: Create maintenance app token
+        if: steps.baseline.outputs.tag
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.MAINTENANCE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAINTENANCE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Open or update the refresh PR
         if: steps.baseline.outputs.tag
         env:
-          GH_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_TAG: ${{ steps.baseline.outputs.tag }}
         run: scripts/refresh-pr.sh
