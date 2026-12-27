@@ -34,25 +34,54 @@ if [[ -n $IMAPFILTER_EXTRA_ARGS ]];then
     ARGS+=("${EXTRA_ARGS[@]}")
 fi
 
-exec 3>&1
-
-# https://www.linuxjournal.com/content/bash-redirections-using-exec
-if [[ -n $IMAPFILTER_LOG_DIR ]];then
-    npipe_stdout=/tmp/imapfilter-stdout-$$-${RANDOM}.tmp
-    npipe_stderr=/tmp/imapfilter-stderr-$$-${RANDOM}.tmp
-    mknod $npipe_stdout p
-    mknod $npipe_stderr p
-
+if [[ -n $IMAPFILTER_LOG_DIR ]]; then
+    # Open both logs before starting the timestamp filters or running the config.
+    exec 4>>"${IMAPFILTER_LOG_DIR}/imapfilter-stdout.log" 5>>"${IMAPFILTER_LOG_DIR}/imapfilter-errors.log"
     echo "Redirecting stdout to ${IMAPFILTER_LOG_DIR}/imapfilter-stdout.log"
     echo "Redirecting stderr to ${IMAPFILTER_LOG_DIR}/imapfilter-errors.log"
-    ts "%Y-%m-%d %H:%M:%S: " <$npipe_stdout >> "${IMAPFILTER_LOG_DIR}/imapfilter-stdout.log" &
-    ts "%Y-%m-%d %H:%M:%S: " <$npipe_stderr >> "${IMAPFILTER_LOG_DIR}/imapfilter-errors.log" &
-
-    exec 1>&-
-    exec 1>$npipe_stdout
-    exec 2>&-
-    exec 2>$npipe_stderr
 fi
 
-echo "Running: $CMD" "${ARGS[@]}" >&3
-exec "$CMD" "${ARGS[@]}"
+echo "Running: $CMD" "${ARGS[@]}"
+if [[ -z $IMAPFILTER_LOG_DIR ]]; then
+    exec "$CMD" "${ARGS[@]}"
+fi
+
+# Keep the timestamp filters alive until they have drained both streams.
+exec 6> >(ts "%Y-%m-%d %H:%M:%S: " >&4)
+stdout_pid=$!
+exec 7> >(ts "%Y-%m-%d %H:%M:%S: " >&5 6>&-)
+stderr_pid=$!
+exec 4>&- 5>&-
+
+# A signal can arrive between starting IMAPFilter and recording its PID.
+filter_pid=
+pending_signal=
+forward_signal() {
+    if [[ -z $filter_pid ]]; then
+        pending_signal=$1
+    else
+        kill -s "$1" "$filter_pid" 2>/dev/null || :
+    fi
+}
+trap 'forward_signal TERM' TERM
+trap 'forward_signal INT' INT
+trap 'forward_signal QUIT' QUIT
+trap 'forward_signal HUP' HUP
+
+# Bash ignores INT and QUIT for background jobs and redirects their stdin.
+env --default-signal=INT,QUIT "$CMD" "${ARGS[@]}" <&0 >&6 2>&7 6>&- 7>&- &
+filter_pid=$!
+if [[ -n $pending_signal ]]; then
+    forward_signal "$pending_signal"
+fi
+exec 6>&- 7>&-
+
+# A trapped signal interrupts wait without setting the completed PID.
+while true; do
+    status=0
+    wait -p finished "$filter_pid" || status=$?
+    [[ -v finished ]] && break
+done
+trap '' TERM INT QUIT HUP
+wait "$stdout_pid" "$stderr_pid" || :
+exit "$status"

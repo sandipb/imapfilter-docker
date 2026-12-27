@@ -35,9 +35,10 @@ The behavior of `imapfilter` can be customized by setting the following environm
 - `IMAPFILTER_DRY_RUN`: Run `imapfilter` in dry-run mode (parameter `-n`).
 - `IMAPFILTER_LOG_DIR`: Path to a directory where the `imapfilter` process will write its stdout and stderr output.
   Specifically, in `${IMAPFILTER_LOG_DIR}/imapfilter-stdout.log` and `${IMAPFILTER_LOG_DIR}/imapfilter-errors.log`
-  respectively.
-  
-  **Note:** When using this feature, it is best to mount a [`tmpfs` filesystem](https://docs.docker.com/storage/tmpfs/) on `/tmp` by passing the parameter `--tmpfs /tmp` to `docker run`. This avoids reusing tmp space in the container across invocations and possible clash of temporary files.
+  respectively. The directory must already exist. If either file cannot be opened for append, the entrypoint
+  reports the path and reason on stderr and exits nonzero without running the config.
+  File logging uses anonymous pipes, so no `tmpfs` mount is needed. The entrypoint waits for both timestamp
+  filters to finish writing before returning IMAPFilter's exit status.
 - `IMAPFILTER_EXTRA_ARGS`: Extra arguments separated by spaces, tabs or newlines (for example, `-v -n`). The entrypoint
   does not interpret shell syntax or expand wildcards. Quotes and backslashes are literal and cannot group words.
   Use `IMAPFILTER_CONFIG` or `IMAPFILTER_DEBUG_FILE` for paths containing spaces.
